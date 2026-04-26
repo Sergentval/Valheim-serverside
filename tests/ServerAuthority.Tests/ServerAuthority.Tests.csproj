@@ -15,4 +15,8 @@
     <PackageReference Include="coverlet.collector" Version="6.0.2" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ServerAuthority\ServerAuthority.csproj" />
+  </ItemGroup>
+
 </Project>
