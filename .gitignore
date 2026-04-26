@@ -18,6 +18,11 @@ obj/
 ## Game DLL references (must not be committed — IronGate copyright)
 lib/
 refs/
+.build-notes/
+
+## Release artifacts
+dist/
+ServerAuthority-v*.zip
 
 ## OS
 .DS_Store
