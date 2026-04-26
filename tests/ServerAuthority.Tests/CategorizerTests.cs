@@ -106,4 +106,30 @@ public class CategorizerTests
     {
         Assert.Equal(ZdoCategory.Terrain, Categorizer.Classify(name));
     }
+
+    [Theory]
+    [InlineData("piece_workbench")]
+    [InlineData("piece_chest_wood")]
+    [InlineData("piece_cookingstation")]
+    [InlineData("piece_smelter")]
+    [InlineData("Piece_Banner_Black")]
+    [InlineData("wood_floor")]
+    [InlineData("wood_wall_log")]
+    [InlineData("wood_door")]
+    [InlineData("stone_wall_1x1")]
+    [InlineData("iron_grate")]
+    public void Structure_prefabs_classify_as_Structure(string name)
+    {
+        Assert.Equal(ZdoCategory.Structure, Categorizer.Classify(name));
+    }
+
+    [Theory]
+    [InlineData("Greydwarf(Clone)", ZdoCategory.Mob)]
+    [InlineData("Wood(Clone)", ZdoCategory.Item)]
+    [InlineData("arrow_wood(Clone)", ZdoCategory.Projectile)]
+    [InlineData("piece_workbench(Clone)", ZdoCategory.Structure)]
+    public void Clone_suffix_is_stripped_before_classification(string name, ZdoCategory expected)
+    {
+        Assert.Equal(expected, Categorizer.Classify(name));
+    }
 }
