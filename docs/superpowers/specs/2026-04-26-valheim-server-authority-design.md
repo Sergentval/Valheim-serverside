@@ -145,7 +145,9 @@ File: `BepInEx/config/com.sergentval.serverauthority.cfg` (auto-generated on fir
 
 ```ini
 [General]
-## Master kill switch. If false, the mod loads but applies no patches.
+## Master kill switch. When false, all patches and the sweep become runtime no-ops
+## (patches stay registered with Harmony — we cannot un-apply at runtime — but they
+## return early). Hot-reload: takes effect on the next call site / next sweep tick.
 enabled = true
 
 ## How often (seconds) to run the recovery sweep. Clamped to [0.5, 60].
@@ -168,7 +170,9 @@ claim_terrain = true
 claim_other = true            # fallback for unrecognized prefabs
 ```
 
-**Hot-reload:** subscribed via `ConfigEntry<T>.SettingChanged`. `enabled` and `sweep_interval_seconds` apply on the next tick; category toggles apply immediately to all three paths.
+**Patch lifecycle vs config gating.** On authoritative instances, Harmony patches are registered once at `Awake` and stay registered for the process lifetime. Patches *cannot* be un-applied at runtime. Instead, every patch checks `Config.Enabled` and the relevant category toggle at the top of its body and returns early if gated off. The sweep coroutine does the same per tick. This makes hot-reload a pure data change with no Harmony machinery involved.
+
+**Hot-reload:** subscribed via `ConfigEntry<T>.SettingChanged`. `enabled`, `sweep_interval_seconds`, `sweep_max_claims_per_tick`, and category toggles all read live from the `Config` object every time a patch or sweep tick checks them, so changes take effect on the next call site / next sweep tick. No restart required.
 
 **Validation:** out-of-range values are silently clamped; a Warning is logged with the specific key and clamp result. The mod never refuses to load over a bad config.
 
@@ -407,6 +411,8 @@ These are not decisions — they are items the implementation plan must resolve:
 3. **`SetOwner` propagation semantics.** Whether `IncreaseDataRevision()` is enough to trigger broadcast on its own, or whether we need to touch a specific dirty flag. Verify against current code.
 4. **Sweep coroutine host.** Where the `MonoBehaviour` for `Sweeper` lives — likely a `GameObject` we create in `Plugin.Awake`. Plan must confirm this is the right pattern in current BepInEx.
 5. **CI .NET version.** netstandard2.1 lib + .NET 8 SDK is the assumption; plan validates by attempting the actual build.
+6. **BepInEx pack version.** `denikson-BepInExPack_Valheim-5.4.2202` is the placeholder dependency in the manifest. Plan must resolve the current latest published version on Thunderstore at release time and update the pin.
+7. **Prefab name access.** ZDOs hold a prefab hash, not a name. The patches must do `ZNetScene.instance.GetPrefab(hash).name` (or equivalent) before passing to `Categorizer.Classify(string)`. Plan should decide whether to memoize hash→category to avoid repeated dictionary lookups during sweep.
 
 ## 12. Change log
 
