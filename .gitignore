@@ -1,0 +1,24 @@
+## Build
+bin/
+obj/
+*.user
+*.suo
+.vs/
+.idea/
+
+## NuGet
+*.nupkg
+.nuget/
+
+## Local config / secrets
+.env
+.env.local
+*.local.props
+
+## Game DLL references (must not be committed — IronGate copyright)
+lib/
+refs/
+
+## OS
+.DS_Store
+Thumbs.db
