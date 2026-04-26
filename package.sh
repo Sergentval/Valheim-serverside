@@ -26,8 +26,7 @@ if ! grep -q "\"version_number\": \"$VERSION\"" "$STAGE/manifest.json"; then
   exit 1
 fi
 
-cd "$DIST"
-zip -r "ServerAuthority-v${VERSION}.zip" stage/
-mv "ServerAuthority-v${VERSION}.zip" "$ROOT/"
+cd "$STAGE"
+zip -r "$ROOT/ServerAuthority-v${VERSION}.zip" .
 
 echo "Built: $ROOT/ServerAuthority-v${VERSION}.zip"
