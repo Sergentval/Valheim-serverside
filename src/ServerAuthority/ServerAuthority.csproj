@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>ServerAuthority</AssemblyName>
+    <RootNamespace>ServerAuthority</RootNamespace>
+    <Nullable>enable</Nullable>
+    <Version>0.1.0</Version>
+    <NoWarn>$(NoWarn);MSB3270</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <ValheimManaged Condition="'$(VALHEIM_INSTALL)' != ''">$(VALHEIM_INSTALL)</ValheimManaged>
+    <BepInExRefs Condition="'$(BEPINEX_REFS)' != ''">$(BEPINEX_REFS)</BepInExRefs>
+  </PropertyGroup>
+
+  <Target Name="CheckEnv" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(ValheimManaged)' == ''" Text="VALHEIM_INSTALL env var not set. See README." />
+    <Error Condition="'$(BepInExRefs)' == ''" Text="BEPINEX_REFS env var not set. See README." />
+  </Target>
+
+  <ItemGroup>
+    <Reference Include="assembly_valheim">
+      <HintPath>$(ValheimManaged)/assembly_valheim.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="assembly_utils">
+      <HintPath>$(ValheimManaged)/assembly_utils.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>$(ValheimManaged)/UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(ValheimManaged)/UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(BepInExRefs)/0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="BepInEx">
+      <HintPath>$(BepInExRefs)/BepInEx.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>
