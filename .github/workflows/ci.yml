@@ -1,0 +1,21 @@
+name: ci
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore tests
+        run: dotnet restore tests/ServerAuthority.Tests/
+
+      - name: Test (pure-logic only — no game DLLs needed)
+        run: dotnet test tests/ServerAuthority.Tests/ --no-restore -v normal
