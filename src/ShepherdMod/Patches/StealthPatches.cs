@@ -7,48 +7,81 @@ namespace ShepherdMod.Patches;
 /// <summary>
 /// Patches that make the shepherd's vanilla client invisible to other peers
 /// and silent locally. The shepherd's avatar still exists (vanilla zone
-/// streaming requires a player position) but renders nothing, plays no
-/// audio, and ignores input.
+/// streaming + mob simulation require a player position) but renders
+/// nothing, plays no audio, and ignores input.
 ///
-/// Phase 5.2 MVP — these are stubs. Concrete patch targets:
-///   - <c>Player.Awake</c> on the local player → disable Visual children, hide nameplate
-///   - <c>AudioListener</c> in the scene → mute volume
-///   - <c>Player.Update</c> input dispatch → bail out before reading inputs
-/// Wire each up incrementally after the headless client setup (Phase 5.1)
-/// confirms which Unity components actually load in batchmode.
+/// The patches target Player rather than Character so they only affect
+/// the shepherd's own avatar — other players streaming through the
+/// shepherd's view are still visible normally.
 /// </summary>
-[HarmonyPatch(typeof(Player))]
 internal static class StealthPatches
 {
     private static Config? _config;
     public static void Bind(Config config) => _config = config;
 
     /// <summary>
-    /// On local-player Awake, hide the visual mesh and silence audio if
-    /// the corresponding config flags are enabled. Stub: only logs for now.
+    /// On local-player Awake: disable Renderer components (mesh invisible
+    /// to other peers via the standard Unity rendering path) and mute the
+    /// global AudioListener if the config flags allow it.
     /// </summary>
-    [HarmonyPatch("Awake")]
+    [HarmonyPatch(typeof(Player), "Awake")]
     [HarmonyPostfix]
-    private static void Awake_Postfix(Player __instance)
+    private static void Player_Awake_Postfix(Player __instance)
     {
         try
         {
             if (_config == null || !_config.Enabled) return;
             if (Player.m_localPlayer != __instance) return;
 
-            Diagnostics.Info($"Player.Awake on local shepherd avatar (instance={__instance.GetInstanceID()})");
+            if (_config.HideAvatarVisual)
+            {
+                // Disable Renderer components on every child of the player.
+                // Keeps colliders / Rigidbody / ZNetView active (needed for
+                // vanilla zone streaming + mob spatial queries) but no
+                // visible mesh appears on other peers' clients.
+                var renderers = __instance.GetComponentsInChildren<Renderer>(includeInactive: true);
+                foreach (var r in renderers) r.enabled = false;
+                Diagnostics.Info($"hid {renderers.Length} Renderer(s) on shepherd avatar");
+            }
 
-            // TODO Phase 5.2 (real implementation):
-            //   - Find the visual GameObject child and SetActive(false)
-            //   - Locate AudioListener and set volume = 0
-            //   - Disable name plate / health bar / hand colliders so other
-            //     peers see nothing rendered for the shepherd
-            // These are deferred until Phase 5.1 lets us inspect what
-            // Unity actually loads in `-batchmode -nographics`.
+            if (_config.DisableAudio)
+            {
+                // Global audio mute. Cheap; affects all sound on the
+                // shepherd's local Unity instance (we never want any
+                // audio from a headless server-side process).
+                AudioListener.volume = 0f;
+                Diagnostics.Info("AudioListener.volume set to 0");
+            }
         }
         catch (Exception ex)
         {
-            Diagnostics.LogPatchError(nameof(Awake_Postfix), ex);
+            Diagnostics.LogPatchError(nameof(Player_Awake_Postfix), ex);
+        }
+    }
+
+    /// <summary>
+    /// Block all input on the shepherd's avatar. Player.TakeInput is the
+    /// gate vanilla checks before reading any keyboard / mouse / gamepad
+    /// state into the avatar. Returning false from a Prefix skips the
+    /// original method entirely and forces __result = false so all
+    /// downstream input branches no-op.
+    /// </summary>
+    [HarmonyPatch(typeof(Player), "TakeInput")]
+    [HarmonyPrefix]
+    private static bool Player_TakeInput_Prefix(ref bool __result)
+    {
+        try
+        {
+            if (_config == null || !_config.Enabled || !_config.DisableInput)
+                return true;   // run vanilla normally
+
+            __result = false;  // shepherd never takes input
+            return false;      // skip vanilla TakeInput body
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.LogPatchError(nameof(Player_TakeInput_Prefix), ex);
+            return true;       // on error, fall back to vanilla rather than break the player
         }
     }
 }
