@@ -1,0 +1,105 @@
+using System;
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using HarmonyLib;
+using ShepherdServer.Patches;
+
+namespace ShepherdServer;
+
+/// <summary>
+/// ShepherdServer — converts a vanilla Valheim DEDICATED SERVER binary
+/// into a peer/client of an Avledet-ServerAuthority server.
+///
+/// Why use the dedicated server binary instead of the client:
+///   - Server binary already runs headless (no UI / FejdStartup-client path)
+///   - Anonymous Steam (no Goldberg / Steam Guard / 2FA)
+///   - Same Unity engine, full physics + animator + MonsterAI
+///   - We just need to flip its networking role
+///
+/// Strategy: Harmony-patch FejdStartup.ParseServerArguments to skip vanilla
+/// server-mode setup and instead initialize client mode pointing at Avledet.
+/// The rest of FejdStartup.Awake runs as the server normally would (headless
+/// init, no UI). When ZNet eventually consults m_isServer / m_serverHost it
+/// finds client mode and connects out instead of listening.
+///
+/// Pairs with Avledet's Phase 5.0 m_shepherdUID priority. Once this peer
+/// is connected, mob ZDOs route to its UID and vanilla MonsterAI on this
+/// process simulates them.
+/// </summary>
+[BepInPlugin(PluginGuid, PluginName, PluginVersion)]
+public sealed class Plugin : BaseUnityPlugin
+{
+    public const string PluginGuid    = "com.sergentval.shepherdserver";
+    public const string PluginName    = "ShepherdServer";
+    public const string PluginVersion = "0.1.0";
+
+    public static ManualLogSource? Log { get; private set; }
+    public static ShepherdConfig? Cfg { get; private set; }
+
+    private Harmony? _harmony;
+
+    private void Awake()
+    {
+        Log = Logger;
+        Cfg = new ShepherdConfig(Config);
+
+        if (!Cfg.Enabled)
+        {
+            Log.LogInfo("ShepherdServer disabled via config; running as plain dedicated server.");
+            return;
+        }
+
+        Log.LogInfo($"ShepherdServer v{PluginVersion} loaded — will redirect dedicated-server networking to peer-mode against {Cfg.AvledetHost}:{Cfg.AvledetPort}");
+
+        try
+        {
+            _harmony = new Harmony(PluginGuid);
+            _harmony.PatchAll(typeof(FejdStartupPatches));
+            Log.LogInfo("Harmony patches applied (FejdStartupPatches).");
+        }
+        catch (Exception ex)
+        {
+            Log.LogError($"ShepherdServer Harmony bind failed: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+}
+
+public sealed class ShepherdConfig
+{
+    public bool   Enabled       { get; }
+    public string AvledetHost   { get; }
+    public int    AvledetPort   { get; }
+    public string Password      { get; }
+
+    public ShepherdConfig(ConfigFile cfg)
+    {
+        Enabled = cfg.Bind(
+            section:     "General",
+            key:         "Enabled",
+            defaultValue: true,
+            description: "Master kill-switch. When false the dedicated server runs vanilla — own world, listens for clients normally."
+        ).Value;
+
+        AvledetHost = cfg.Bind(
+            section:     "Connection",
+            key:         "AvledetHost",
+            defaultValue: "127.0.0.1",
+            description: "IP / hostname of the Avledet server this shepherd connects to."
+        ).Value;
+
+        AvledetPort = cfg.Bind(
+            section:     "Connection",
+            key:         "AvledetPort",
+            defaultValue: 27420,
+            description: "Port of the Avledet server."
+        ).Value;
+
+        Password = cfg.Bind(
+            section:     "Connection",
+            key:         "Password",
+            defaultValue: "secret",
+            description: "Password the shepherd uses to authenticate to Avledet."
+        ).Value;
+    }
+}
