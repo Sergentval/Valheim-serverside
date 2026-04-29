@@ -51,7 +51,7 @@ public sealed class Plugin : BaseUnityPlugin
             return;
         }
 
-        Log.LogInfo($"ShepherdServer v{PluginVersion} loaded — will redirect dedicated-server networking to peer-mode against {Cfg.AvledetHost}:{Cfg.AvledetPort}");
+        Log.LogInfo($"ShepherdServer v{PluginVersion} loaded — instance={Cfg.ShepherdInstance} pinnedUID={Cfg.PinnedUID} target={Cfg.AvledetHost}:{Cfg.AvledetPort}");
 
         try
         {
@@ -68,14 +68,15 @@ public sealed class Plugin : BaseUnityPlugin
 
 public sealed class ShepherdConfig
 {
-    public bool   Enabled       { get; }
-    public string AvledetHost   { get; }
-    public int    AvledetPort   { get; }
-    public string Password      { get; }
-    public long   PinnedUID     { get; }
-    public float  RefPosX       { get; }
-    public float  RefPosY       { get; }
-    public float  RefPosZ       { get; }
+    public bool   Enabled         { get; }
+    public string AvledetHost     { get; }
+    public int    AvledetPort     { get; }
+    public string Password        { get; }
+    public long   PinnedUID       { get; }
+    public int    ShepherdInstance { get; }
+    public float  RefPosX         { get; }
+    public float  RefPosY         { get; }
+    public float  RefPosZ         { get; }
 
     public ShepherdConfig(ConfigFile cfg)
     {
@@ -107,12 +108,23 @@ public sealed class ShepherdConfig
             description: "Password the shepherd uses to authenticate to Avledet."
         ).Value;
 
-        PinnedUID = cfg.Bind(
+        long basePinned = cfg.Bind(
             section:     "Identity",
             key:         "PinnedUID",
             defaultValue: 1234567890123456L,
-            description: "Stable peer UID the shepherd announces to Avledet. Must match Avledet's SHEPHERD_STEAM_ID in ServerAuthority.lua so Phase 5.0 m_shepherdUID priority routes mob ZDOs to this peer."
+            description: "Base UID the shepherd announces to Avledet. The actual UID is base + SHEPHERD_INSTANCE (env var, default 1). Avledet's ServerAuthority.lua registers all base+1..base+POOL_SIZE as shepherds."
         ).Value;
+
+        // Phase-A multi-shepherd: each shepherd-vanilla@N.service instance
+        // gets a unique UID by adding its instance number to the configured
+        // base. Default to instance 1 for backwards compat with the
+        // single-shepherd shepherd-vanilla.service unit.
+        int instance = 1;
+        var instEnv = Environment.GetEnvironmentVariable("SHEPHERD_INSTANCE");
+        if (!string.IsNullOrEmpty(instEnv) && int.TryParse(instEnv, out var parsed) && parsed > 0)
+            instance = parsed;
+        PinnedUID = basePinned + instance;
+        ShepherdInstance = instance;
 
         RefPosX = cfg.Bind(
             section:     "RefPos",
