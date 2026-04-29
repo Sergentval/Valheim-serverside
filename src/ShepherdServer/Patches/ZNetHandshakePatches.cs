@@ -62,7 +62,10 @@ internal static class ZNetHandshakePatches
             }
 
             long uid = ZNet.GetUID();
-            Vector3 refPos = ReadRefPos(__instance);
+            // Announce the pinned RefPos to Avledet so it ships us ZDOs in
+            // that area — not whatever m_referencePosition happens to be at
+            // handshake time (which is (0,0,0) on the dedi binary).
+            Vector3 refPos = new Vector3(cfg.RefPosX, cfg.RefPosY, cfg.RefPosZ);
             string playerName = $"Shepherd-{uid:X}";
             string versionString = ReadCurrentVersionString();
 

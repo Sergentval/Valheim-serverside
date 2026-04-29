@@ -73,6 +73,9 @@ public sealed class ShepherdConfig
     public int    AvledetPort   { get; }
     public string Password      { get; }
     public long   PinnedUID     { get; }
+    public float  RefPosX       { get; }
+    public float  RefPosY       { get; }
+    public float  RefPosZ       { get; }
 
     public ShepherdConfig(ConfigFile cfg)
     {
@@ -109,6 +112,27 @@ public sealed class ShepherdConfig
             key:         "PinnedUID",
             defaultValue: 1234567890123456L,
             description: "Stable peer UID the shepherd announces to Avledet. Must match Avledet's SHEPHERD_STEAM_ID in ServerAuthority.lua so Phase 5.0 m_shepherdUID priority routes mob ZDOs to this peer."
+        ).Value;
+
+        RefPosX = cfg.Bind(
+            section:     "RefPos",
+            key:         "X",
+            defaultValue: 243.1f,
+            description: "Shepherd's reference position X. Determines which zones load on this peer; needs to be near actual mobs for ZNetScene to instantiate them."
+        ).Value;
+
+        RefPosY = cfg.Bind(
+            section:     "RefPos",
+            key:         "Y",
+            defaultValue: 31.3f,
+            description: "Shepherd's reference position Y."
+        ).Value;
+
+        RefPosZ = cfg.Bind(
+            section:     "RefPos",
+            key:         "Z",
+            defaultValue: -666.3f,
+            description: "Shepherd's reference position Z."
         ).Value;
     }
 }
