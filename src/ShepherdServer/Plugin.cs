@@ -72,6 +72,7 @@ public sealed class ShepherdConfig
     public string AvledetHost   { get; }
     public int    AvledetPort   { get; }
     public string Password      { get; }
+    public long   PinnedUID     { get; }
 
     public ShepherdConfig(ConfigFile cfg)
     {
@@ -101,6 +102,13 @@ public sealed class ShepherdConfig
             key:         "Password",
             defaultValue: "secret",
             description: "Password the shepherd uses to authenticate to Avledet."
+        ).Value;
+
+        PinnedUID = cfg.Bind(
+            section:     "Identity",
+            key:         "PinnedUID",
+            defaultValue: 1234567890123456L,
+            description: "Stable peer UID the shepherd announces to Avledet. Must match Avledet's SHEPHERD_STEAM_ID in ServerAuthority.lua so Phase 5.0 m_shepherdUID priority routes mob ZDOs to this peer."
         ).Value;
     }
 }
