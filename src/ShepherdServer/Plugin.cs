@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -55,8 +56,8 @@ public sealed class Plugin : BaseUnityPlugin
         try
         {
             _harmony = new Harmony(PluginGuid);
-            _harmony.PatchAll(typeof(FejdStartupPatches));
-            Log.LogInfo("Harmony patches applied (FejdStartupPatches).");
+            _harmony.PatchAll(Assembly.GetExecutingAssembly());
+            Log.LogInfo("Harmony patches applied (all ShepherdServer.Patches).");
         }
         catch (Exception ex)
         {
