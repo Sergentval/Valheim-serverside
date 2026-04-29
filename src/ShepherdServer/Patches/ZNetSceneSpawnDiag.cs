@@ -68,6 +68,29 @@ internal static class ZNetSceneSpawnDiag
         if (Time.time < s_nextMoveLog) return;
         s_nextMoveLog = Time.time + 10f;
 
+        // Phase 5.G-server.3: count Player Characters on shepherd. Mobs'
+        // MonsterAI iterates Character.s_characters / .Instances to find
+        // targets — without a Player here, mobs ignore the user.
+        int playerCount = 0;
+        string playerSample = "";
+        try
+        {
+            foreach (var c in Character.GetAllCharacters())
+            {
+                if (c == null || !c.IsPlayer()) continue;
+                playerCount++;
+                if (string.IsNullOrEmpty(playerSample))
+                {
+                    var t = c.transform;
+                    playerSample = $"{c.name}@({t.position.x:F1},{t.position.y:F1},{t.position.z:F1})";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            playerSample = $"err:{ex.Message}";
+        }
+
         int aiCount = BaseAI.Instances.Count;
         int updateCount = MonoUpdaters.UpdateCount;
         int moved = 0, stationary = 0;
@@ -93,7 +116,7 @@ internal static class ZNetSceneSpawnDiag
         }
 
         Plugin.Log?.LogInfo(
-            $"[move-diag] BaseAI={aiCount} moved={moved} stationary={stationary} maxStep={maxDelta:F2}m sample={sample} UpdateCount={updateCount}");
+            $"[move-diag] BaseAI={aiCount} moved={moved} stationary={stationary} maxStep={maxDelta:F2}m sample={sample} Players={playerCount}({playerSample}) UpdateCount={updateCount}");
     }
 
     private static readonly System.Collections.Generic.Dictionary<int, Vector3> s_lastByInstance = new();

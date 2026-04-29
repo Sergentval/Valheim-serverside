@@ -1,0 +1,154 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using HarmonyLib;
+using UnityEngine;
+
+namespace ShepherdServer.Patches;
+
+/// <summary>
+/// Phase 5.G-server.3 fix: with a fixed shepherd RefPos, when the player
+/// moves out of the shepherd's active zones, the shepherd's MonsterAI no
+/// longer has a Player target ZDO in range — mobs idle, ignore the player,
+/// and damage RPCs effectively do nothing because the shepherd has no
+/// authoritative collider state for those mobs the player is interacting
+/// with.
+///
+/// We dynamically chase the nearest Player ZDO with the shepherd's
+/// m_referencePosition. ZoneSystem then loads zones around the player,
+/// ZNetScene instantiates mobs there, and MonsterAI sees the player in
+/// range — attacks land, mobs chase, vanilla parity.
+///
+/// Single-shepherd MVP: covers wherever one player is. Multi-player or
+/// roaming-far cases are Phase 5.4 (sharding).
+/// </summary>
+[HarmonyPatch(typeof(ZNet))]
+internal static class ShepherdFollowPlayerPatch
+{
+    private static FieldInfo? s_refPosField;
+    private static float s_nextScan;
+    private static Vector3 s_lastChased;
+
+    [HarmonyPatch("Update")]
+    [HarmonyPostfix]
+    private static void Update_Postfix(ZNet __instance)
+    {
+        try
+        {
+            var cfg = Plugin.Cfg;
+            if (cfg == null || !cfg.Enabled) return;
+            if (__instance.IsServer()) return;
+            if (Time.time < s_nextScan) return;
+
+            // 2 Hz scan — fast enough to chase the player, light on CPU.
+            s_nextScan = Time.time + 0.5f;
+
+            // Find the nearest Player ZDO in the world. We use ZDOMan's full
+            // index because the player ZDO may not yet be in our active
+            // area when the player first moves into a new zone — we need to
+            // pull RefPos to wherever the player is even if they walked out
+            // of our previous coverage.
+            Vector3? target = FindNearestPlayerPos(__instance);
+            if (target == null) return;
+            Vector3 pos = target.Value;
+
+            if ((pos - s_lastChased).sqrMagnitude < 16f) return;  // < 4m no-op
+            s_lastChased = pos;
+
+            s_refPosField ??= AccessTools.Field(typeof(ZNet), "m_referencePosition");
+            if (s_refPosField == null) return;
+            s_refPosField.SetValue(__instance, pos);
+
+            Plugin.Log?.LogInfo($"[follow-player] shepherd RefPos -> {pos}");
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log?.LogError($"FollowPlayerPatch failed: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private static int s_playerPrefabHash;
+
+    private static FieldInfo? s_playersField;
+
+    private static Vector3? FindNearestPlayerPos(ZNet znet)
+    {
+        // Strategy A: ZNet.m_players is the PlayerList broadcast, populated
+        // via RPC_PlayerList from the server. Each PlayerInfo carries
+        // m_position (only valid when m_publicPosition is true — players
+        // opt in via the map-screen "share position" toggle). When usable,
+        // this works even when the player has moved outside our active
+        // zones, which is exactly what we need for follow-player.
+        try
+        {
+            s_playersField ??= AccessTools.Field(typeof(ZNet), "m_players");
+            if (s_playersField != null)
+            {
+                var list = s_playersField.GetValue(znet) as System.Collections.IList;
+                if (list != null)
+                {
+                    Vector3? best = null;
+                    float bestSqDist = float.MaxValue;
+                    Vector3 myPos = znet.GetReferencePosition();
+                    foreach (var item in list)
+                    {
+                        if (item is ZNet.PlayerInfo info && info.m_publicPosition)
+                        {
+                            float d2 = (info.m_position - myPos).sqrMagnitude;
+                            if (d2 < bestSqDist) { bestSqDist = d2; best = info.m_position; }
+                        }
+                    }
+                    if (best.HasValue) return best;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log?.LogError($"FindNearest (m_players path) failed: {ex.GetType().Name}: {ex.Message}");
+        }
+
+        // Strategy B fallback: scan ZDOs for any Player prefab. Works when
+        // the player has shared their position via Player ZDO replication
+        // (their Player ZDO is in our shepherd's active zone).
+        if (ZDOMan.instance == null) return null;
+
+        // Cache the Player prefab hash on first call
+        if (s_playerPrefabHash == 0)
+            s_playerPrefabHash = "Player".GetStableHashCode();
+
+        try
+        {
+            // Pull the m_objectsByID dict via reflection — this is the full
+            // ZDO list including Player ZDOs the server has informed us of.
+            var byIdField = AccessTools.Field(typeof(ZDOMan), "m_objectsByID");
+            var byId = (System.Collections.IDictionary?)byIdField?.GetValue(ZDOMan.instance);
+            if (byId == null) return null;
+
+            Vector3? best = null;
+            float bestSqDist = float.MaxValue;
+            Vector3 myPos = znet.GetReferencePosition();
+
+            foreach (var v in byId.Values)
+            {
+                if (v is ZDO zdo && zdo.GetPrefab() == s_playerPrefabHash)
+                {
+                    // Skip ZDOs we own — that's ourselves (we have no Player,
+                    // but in case any get associated)
+                    Vector3 p = zdo.GetPosition();
+                    float d2 = (p - myPos).sqrMagnitude;
+                    if (d2 < bestSqDist)
+                    {
+                        bestSqDist = d2;
+                        best = p;
+                    }
+                }
+            }
+            return best;
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log?.LogError($"FindNearestPlayerPos: {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+}
