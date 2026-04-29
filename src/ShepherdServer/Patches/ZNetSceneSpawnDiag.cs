@@ -52,8 +52,56 @@ internal static class ZNetSceneSpawnDiag
         {
             s_mobCreateCount++;
             Plugin.Log?.LogInfo($"[spawn-diag] mob spawned: {__result.name} at {__result.transform.position}");
+            if (s_trackedMob == null)
+            {
+                s_trackedMob = __result;
+                s_trackedInitialPos = __result.transform.position;
+                s_trackedLastPos = s_trackedInitialPos;
+            }
         }
     }
+
+    [HarmonyPatch("Update")]
+    [HarmonyPostfix]
+    private static void Update_TrackMob_Postfix()
+    {
+        if (Time.time < s_nextMoveLog) return;
+        s_nextMoveLog = Time.time + 10f;
+
+        int aiCount = BaseAI.Instances.Count;
+        int updateCount = MonoUpdaters.UpdateCount;
+        int moved = 0, stationary = 0;
+        float maxDelta = 0f;
+        string sample = "(none)";
+
+        foreach (var ai in BaseAI.Instances)
+        {
+            if (ai is BaseAI bai && bai != null)
+            {
+                Transform? t = bai.transform;
+                if (t == null) continue;
+                Vector3 pos = t.position;
+                int hash = bai.GetInstanceID();
+                if (s_lastByInstance.TryGetValue(hash, out var prev))
+                {
+                    float d = (pos - prev).magnitude;
+                    if (d > 0.01f) { moved++; if (d > maxDelta) { maxDelta = d; sample = $"{bai.name}@({pos.x:F1},{pos.y:F1},{pos.z:F1}) Δ={d:F2}m"; } }
+                    else stationary++;
+                }
+                s_lastByInstance[hash] = pos;
+            }
+        }
+
+        Plugin.Log?.LogInfo(
+            $"[move-diag] BaseAI={aiCount} moved={moved} stationary={stationary} maxStep={maxDelta:F2}m sample={sample} UpdateCount={updateCount}");
+    }
+
+    private static readonly System.Collections.Generic.Dictionary<int, Vector3> s_lastByInstance = new();
+
+    private static GameObject? s_trackedMob;
+    private static Vector3 s_trackedInitialPos;
+    private static Vector3 s_trackedLastPos;
+    private static float   s_nextMoveLog;
 
     [HarmonyPatch("CreateDestroyObjects")]
     [HarmonyPostfix]
