@@ -29,6 +29,8 @@ internal static class ShepherdFollowPlayerPatch
     private static float s_nextScan;
     private static Vector3 s_lastChased;
 
+    private static int s_diagCounter;
+
     [HarmonyPatch("Update")]
     [HarmonyPostfix]
     private static void Update_Postfix(ZNet __instance)
@@ -43,13 +45,20 @@ internal static class ShepherdFollowPlayerPatch
             // 2 Hz scan — fast enough to chase the player, light on CPU.
             s_nextScan = Time.time + 0.5f;
 
+            // Diagnostic every 20s: explain why follow-player did/didn't fire.
+            bool diag = (++s_diagCounter % 40) == 0;
+
             // Find the nearest Player ZDO in the world. We use ZDOMan's full
             // index because the player ZDO may not yet be in our active
             // area when the player first moves into a new zone — we need to
             // pull RefPos to wherever the player is even if they walked out
             // of our previous coverage.
-            Vector3? target = FindNearestPlayerPos(__instance);
-            if (target == null) return;
+            Vector3? target = FindNearestPlayerPos(__instance, diag);
+            if (target == null)
+            {
+                if (diag) Plugin.Log?.LogInfo("[follow-player/diag] FindNearestPlayerPos returned null");
+                return;
+            }
             Vector3 pos = target.Value;
 
             if ((pos - s_lastChased).sqrMagnitude < 16f) return;  // < 4m no-op
@@ -71,7 +80,7 @@ internal static class ShepherdFollowPlayerPatch
 
     private static FieldInfo? s_playersField;
 
-    private static Vector3? FindNearestPlayerPos(ZNet znet)
+    private static Vector3? FindNearestPlayerPos(ZNet znet, bool diag = false)
     {
         // Strategy A: ZNet.m_players is the PlayerList broadcast, populated
         // via RPC_PlayerList from the server. Each PlayerInfo carries
@@ -87,19 +96,32 @@ internal static class ShepherdFollowPlayerPatch
                 var list = s_playersField.GetValue(znet) as System.Collections.IList;
                 if (list != null)
                 {
+                    int total = 0, withPos = 0, skippedSelf = 0;
                     Vector3? best = null;
                     float bestSqDist = float.MaxValue;
                     Vector3 myPos = znet.GetReferencePosition();
+                    long myUid = Plugin.Cfg?.PinnedUID ?? 0;
                     foreach (var item in list)
                     {
-                        if (item is ZNet.PlayerInfo info && info.m_publicPosition)
+                        total++;
+                        if (item is ZNet.PlayerInfo info)
                         {
-                            float d2 = (info.m_position - myPos).sqrMagnitude;
-                            if (d2 < bestSqDist) { bestSqDist = d2; best = info.m_position; }
+                            // Skip the shepherd's own entry — otherwise we
+                            // pick ourselves (distance = 0) and never move.
+                            if (info.m_characterID.UserID == myUid) { skippedSelf++; continue; }
+
+                            if (info.m_publicPosition)
+                            {
+                                withPos++;
+                                float d2 = (info.m_position - myPos).sqrMagnitude;
+                                if (d2 < bestSqDist) { bestSqDist = d2; best = info.m_position; }
+                            }
                         }
                     }
+                    if (diag) Plugin.Log?.LogInfo($"[follow-player/diag] m_players: total={total} skippedSelf={skippedSelf} withPos={withPos} best={best}");
                     if (best.HasValue) return best;
                 }
+                else if (diag) Plugin.Log?.LogInfo("[follow-player/diag] m_players list is null");
             }
         }
         catch (Exception ex)
@@ -127,11 +149,14 @@ internal static class ShepherdFollowPlayerPatch
             Vector3? best = null;
             float bestSqDist = float.MaxValue;
             Vector3 myPos = znet.GetReferencePosition();
+            int totalZdos = 0, playerZdos = 0;
 
             foreach (var v in byId.Values)
             {
+                totalZdos++;
                 if (v is ZDO zdo && zdo.GetPrefab() == s_playerPrefabHash)
                 {
+                    playerZdos++;
                     // Skip ZDOs we own — that's ourselves (we have no Player,
                     // but in case any get associated)
                     Vector3 p = zdo.GetPosition();
@@ -143,6 +168,7 @@ internal static class ShepherdFollowPlayerPatch
                     }
                 }
             }
+            if (diag) Plugin.Log?.LogInfo($"[follow-player/diag] ZDO scan: total={totalZdos} playerZdos={playerZdos} best={best} prefabHash={s_playerPrefabHash}");
             return best;
         }
         catch (Exception ex)
