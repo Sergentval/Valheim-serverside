@@ -48,16 +48,28 @@ internal static class ShepherdFollowPlayerPatch
             // Diagnostic every 20s: explain why follow-player did/didn't fire.
             bool diag = (++s_diagCounter % 40) == 0;
 
-            // Find the nearest Player ZDO in the world. We use ZDOMan's full
-            // index because the player ZDO may not yet be in our active
-            // area when the player first moves into a new zone — we need to
-            // pull RefPos to wherever the player is even if they walked out
-            // of our previous coverage.
-            Vector3? target = FindNearestPlayerPos(__instance, diag);
-            if (target == null)
+            // Phase B: prefer the dispatcher's assignment over our own
+            // scan. The dispatcher has global knowledge of player <->
+            // shepherd assignments and applies hysteresis; the local
+            // scan was a single-shepherd fallback that picks "nearest
+            // player" with no coordination between multiple shepherds.
+            Vector3? target;
+            if (ShepherdAssignPatch.HasReceivedAssignment)
             {
-                if (diag) Plugin.Log?.LogInfo("[follow-player/diag] FindNearestPlayerPos returned null");
-                return;
+                target = ShepherdAssignPatch.LatestTarget;
+                if (diag) Plugin.Log?.LogInfo($"[follow-player/diag] using dispatcher assignment {target}");
+            }
+            else
+            {
+                // Fallback: local nearest-player scan (only fires before
+                // the dispatcher's first ShepherdAssign tick has arrived,
+                // or if dispatcher is disabled / Avledet too old).
+                target = FindNearestPlayerPos(__instance, diag);
+                if (target == null)
+                {
+                    if (diag) Plugin.Log?.LogInfo("[follow-player/diag] no dispatcher assignment, FindNearestPlayerPos returned null");
+                    return;
+                }
             }
             Vector3 pos = target.Value;
 
