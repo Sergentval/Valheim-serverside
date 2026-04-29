@@ -25,15 +25,25 @@ internal static class ZNetSetServerHostPatch
             var cfg = Plugin.Cfg;
             if (cfg == null || !cfg.Enabled) return;
 
-            // Only flip when the user is targeting OUR Avledet endpoint.
-            // Match host case-insensitively (DNS, IPv4) and exact port.
-            if (string.Equals(host, cfg.AvledetHost, StringComparison.OrdinalIgnoreCase)
+            // FejdStartup.JoinServer (line ~1537) calls
+            //   ZNet.SetServerHost(endPoint.ToString(), serverJoin.m_port, Steamworks)
+            // where endPoint.ToString() yields "ADDR:PORT" — note the host arg
+            // already contains a colon-port suffix. Other call sites pass the
+            // bare address. Normalise by stripping a trailing ":PORT" before
+            // comparing against AvledetHost.
+            string normalised = StripPortSuffix(host);
+
+            if (string.Equals(normalised, cfg.AvledetHost, StringComparison.OrdinalIgnoreCase)
                 && port == cfg.AvledetPort)
             {
                 if (backend != OnlineBackendType.CustomSocket)
                 {
-                    Plugin.Log?.LogInfo($"Swapping backend Steamworks -> CustomSocket for {host}:{port}");
+                    Plugin.Log?.LogInfo($"Swapping backend {backend} -> CustomSocket for host='{host}' port={port} (normalised='{normalised}')");
                     backend = OnlineBackendType.CustomSocket;
+                    // Strip the embedded ":port" so ZNet.ClientConnect doesn't
+                    // build "ADDR:PORT:PORT" later when it concatenates host
+                    // with port.
+                    host = normalised;
                 }
             }
         }
@@ -41,5 +51,18 @@ internal static class ZNetSetServerHostPatch
         {
             Plugin.Log?.LogError($"SetServerHost_Prefix failed: {ex.GetType().Name}: {ex.Message}");
         }
+    }
+
+    private static string StripPortSuffix(string host)
+    {
+        if (string.IsNullOrEmpty(host)) return host;
+
+        // IPv6 addresses use brackets: "[::1]:1234". Skip those — vanilla
+        // dedi-IP joins are always IPv4 today.
+        int colon = host.LastIndexOf(':');
+        if (colon <= 0 || colon != host.IndexOf(':')) return host;
+        if (int.TryParse(host.Substring(colon + 1), out _))
+            return host.Substring(0, colon);
+        return host;
     }
 }
