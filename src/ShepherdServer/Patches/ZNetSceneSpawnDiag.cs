@@ -48,6 +48,32 @@ internal static class ZNetSceneSpawnDiag
         if (__result == null) return;
 
         s_createCount++;
+
+        // 2026-05-01 deep-diag: log first occurrence of every unique prefab
+        // name. Confirms whether _ZoneCtrl, SpawnArea, CreatureSpawner, etc
+        // ever appear among the things ZNetScene actually instantiates.
+        try
+        {
+            string n = __result.name ?? "";
+            // strip "(Clone)" suffix Unity appends to instantiated prefabs
+            int idx = n.IndexOf('(');
+            if (idx > 0) n = n.Substring(0, idx);
+            if (!string.IsNullOrEmpty(n) && s_seenPrefabs.Add(n))
+            {
+                bool hasSpawnSystem = __result.GetComponent<SpawnSystem>() != null;
+                bool hasSpawnArea = __result.GetComponent<SpawnArea>() != null;
+                bool hasCreatureSpawner = __result.GetComponent<CreatureSpawner>() != null;
+                bool hasMonsterAI = __result.GetComponent<MonsterAI>() != null;
+                if (hasSpawnSystem || hasSpawnArea || hasCreatureSpawner || hasMonsterAI ||
+                    n.Contains("ZoneCtrl") || n.Contains("Spawn") || n.Contains("Greyling") ||
+                    n.Contains("Boar") || n.Contains("Deer") || n.Contains("Neck"))
+                {
+                    Plugin.Log?.LogInfo($"[spawn-diag] first-of-kind: '{n}' SS={hasSpawnSystem} SA={hasSpawnArea} CS={hasCreatureSpawner} MA={hasMonsterAI}");
+                }
+            }
+        }
+        catch { /* swallow */ }
+
         if (__result.GetComponent<MonsterAI>() != null)
         {
             s_mobCreateCount++;
@@ -60,6 +86,8 @@ internal static class ZNetSceneSpawnDiag
             }
         }
     }
+
+    private static readonly System.Collections.Generic.HashSet<string> s_seenPrefabs = new();
 
     [HarmonyPatch("Update")]
     [HarmonyPostfix]

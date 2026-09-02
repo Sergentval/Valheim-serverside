@@ -58,6 +58,32 @@ public sealed class Plugin : BaseUnityPlugin
             _harmony = new Harmony(PluginGuid);
             _harmony.PatchAll(Assembly.GetExecutingAssembly());
             Log.LogInfo("Harmony patches applied (all ShepherdServer.Patches).");
+
+            // 2026-05-01 diag — enumerate every method we successfully patched.
+            try
+            {
+                var methods = Harmony.GetAllPatchedMethods();
+                int n = 0;
+                foreach (var m in methods)
+                {
+                    var info = Harmony.GetPatchInfo(m);
+                    if (info == null) continue;
+                    bool ours = false;
+                    foreach (var p in info.Prefixes) if (p.owner == PluginGuid) { ours = true; break; }
+                    foreach (var p in info.Postfixes) if (!ours && p.owner == PluginGuid) { ours = true; break; }
+                    foreach (var p in info.Transpilers) if (!ours && p.owner == PluginGuid) { ours = true; break; }
+                    if (ours)
+                    {
+                        Log.LogInfo($"[harmony-applied] {m.DeclaringType?.FullName}.{m.Name}");
+                        n++;
+                    }
+                }
+                Log.LogInfo($"[harmony-applied] total: {n} method(s) patched by ShepherdServer");
+            }
+            catch (Exception ex)
+            {
+                Log.LogWarning($"[harmony-applied] enumeration failed: {ex.Message}");
+            }
         }
         catch (Exception ex)
         {

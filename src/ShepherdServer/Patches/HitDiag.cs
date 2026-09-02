@@ -8,7 +8,13 @@ namespace ShepherdServer.Patches;
 /// invocation on the shepherd so we can see if the user's hit RPCs actually
 /// route here. Also logs BaseAI.OnDamaged so we can confirm the damage flows
 /// to the AI react path.
+///
+/// 2026-05-02: was missing class-level [HarmonyPatch] — same silent dead-code
+/// bug we hit on SpawnAsShepherdPatch. Harmony.PatchAll only scans classes
+/// declaring the class-level attribute. Without it, no method-level attribute
+/// inside the class is applied. Fixed.
 /// </summary>
+[HarmonyPatch]
 internal static class HitDiag
 {
     [HarmonyPatch(typeof(Character))]
